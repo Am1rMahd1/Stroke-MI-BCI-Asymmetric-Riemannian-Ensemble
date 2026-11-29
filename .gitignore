@@ -1,7 +1,16 @@
 .idea
 mlflow.db
-data/*sv
+data/*csv
 data/raw
 mlruns
 data/processed/*.npz
 data/processed/backup/*.npz
+scripts/*.pdf
+scripts/*.png
+analyze/*.pdf
+analyze/*.png
+analyze/*.csv
+scripts/*.csv
+scripts/*.pdf
+scripts/*.png
+scripts/*.csv

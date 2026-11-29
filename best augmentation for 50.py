@@ -1,5 +1,6 @@
 import os
 import random
+import time
 import warnings
 from abc import ABC, abstractmethod
 from functools import partial
@@ -321,6 +322,10 @@ class StandardFBRiemann(BaseFeatureExtractor):
 # 5. ساختار انتزاعی و پیاده‌سازی حالت‌های Ablation Study (OCP)
 # ==========================================================
 class BaseAblationStrategy(ABC):
+    def __init__(self):
+        self.last_train_time = 0.0
+        self.last_infer_time_ms = 0.0
+
     @property
     @abstractmethod
     def name(self) -> str:
@@ -328,7 +333,8 @@ class BaseAblationStrategy(ABC):
 
     @property
     @abstractmethod
-    def use_smart_channels(self) -> bool:
+    def channel_mode(self) -> str:
+        """Returns 'all', 'base', or 'smart'"""
         pass
 
     @property
@@ -342,220 +348,260 @@ class BaseAblationStrategy(ABC):
                     X_te: np.ndarray, n_bands: int) -> np.ndarray:
         pass
 
-class Config1_Baseline(BaseAblationStrategy):
+class Config0_AllChannels(BaseAblationStrategy):
     @property
-    def name(self) -> str: return "1_FBCSP (Base Channels, No Aug)"
+    def name(self) -> str: return "0_FBCSP (All Channels, No Aug)"
     @property
-    def use_smart_channels(self) -> bool: return False
+    def channel_mode(self) -> str: return "all"
     @property
     def use_augmentation(self) -> bool: return False
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr.shape[2])
         pipe = Pipeline([
             ('fbcsp', StandardFBCSP(n_bands=n_bands, n_components=n_comp, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
+
+        start_train = time.perf_counter()
         pipe.fit(X_tr, y_tr)
-        return pipe.predict(X_te)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
+
+class Config1_Baseline(BaseAblationStrategy):
+    @property
+    def name(self) -> str: return "1_FBCSP (Base Channels, No Aug)"
+    @property
+    def channel_mode(self) -> str: return "base"
+    @property
+    def use_augmentation(self) -> bool: return False
+
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
+        n_comp = min(4, X_tr.shape[2])
+        pipe = Pipeline([
+            ('fbcsp', StandardFBCSP(n_bands=n_bands, n_components=n_comp, k_features=16)),
+            ('scaler', StandardScaler()),
+            ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
+        ])
+
+        start_train = time.perf_counter()
+        pipe.fit(X_tr, y_tr)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config2_AddChannelSelection(BaseAblationStrategy):
     @property
     def name(self) -> str: return "2_FBCSP (Smart Channels, No Aug)"
     @property
-    def use_smart_channels(self) -> bool: return True
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return False
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr.shape[2])
         pipe = Pipeline([
             ('fbcsp', StandardFBCSP(n_bands=n_bands, n_components=n_comp, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
+
+        start_train = time.perf_counter()
         pipe.fit(X_tr, y_tr)
-        return pipe.predict(X_te)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config3_AddASP(BaseAblationStrategy):
     @property
     def name(self) -> str: return "3_FBCSP-ASP (Smart Channels, No Aug)"
     @property
-    def use_smart_channels(self) -> bool: return True
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return False
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr.shape[2])
         pipe = Pipeline([
             ('fbcsp_asp', ImprovedFBCSP_ASP(n_bands=n_bands, n_components=n_comp, n_asp_components=2, n_particles=30, max_iter=20, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
+
+        start_train = time.perf_counter()
         pipe.fit(X_tr, y_tr)
-        return pipe.predict(X_te)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config4_AddAugmentation(BaseAblationStrategy):
     @property
     def name(self) -> str: return "4_FBCSP-ASP (Smart Channels, With Aug)"
     @property
-    def use_smart_channels(self) -> bool: return True
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return True
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr_aug.shape[2])
         pipe = Pipeline([
             ('fbcsp_asp', ImprovedFBCSP_ASP(n_bands=n_bands, n_components=n_comp, n_asp_components=2, n_particles=30, max_iter=20, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
+
+        start_train = time.perf_counter()
         pipe.fit(X_tr_aug, y_tr_aug)
-        return pipe.predict(X_te)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config5_RiemannBranch(BaseAblationStrategy):
     @property
     def name(self) -> str: return "5_FBRiemann (Smart Channels, No Aug)"
     @property
-    def use_smart_channels(self) -> bool: return True
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return False
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         pipe = Pipeline([
             ('fbriemann', StandardFBRiemann(n_bands=n_bands)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
-        # Note: Riemann branch operates on pristine (non-augmented) data to maximize its robustness trait
+
+        start_train = time.perf_counter()
         pipe.fit(X_tr, y_tr)
-        return pipe.predict(X_te)
+        self.last_train_time = time.perf_counter() - start_train
+
+        start_infer = time.perf_counter()
+        preds = pipe.predict(X_te)
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config6_FullEnsemble(BaseAblationStrategy):
     @property
     def name(self) -> str: return "6_Ensemble_Full (FBCSP-ASP+Aug & Riemann+NoAug)"
     @property
-    def use_smart_channels(self) -> bool: return True
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return True
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr_aug.shape[2])
-
         pipe_fbcsp = Pipeline([
             ('fbcsp', ImprovedFBCSP_ASP(n_bands=n_bands, n_components=n_comp, n_asp_components=2, n_particles=30, max_iter=20, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
-
         pipe_riemann = Pipeline([
             ('fbriemann', StandardFBRiemann(n_bands=n_bands)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
 
+        start_train = time.perf_counter()
         pipe_fbcsp.fit(X_tr_aug, y_tr_aug)
         pipe_riemann.fit(X_tr, y_tr)
+        self.last_train_time = time.perf_counter() - start_train
 
+        start_infer = time.perf_counter()
         proba_fbcsp = pipe_fbcsp.predict_proba(X_te)
         proba_riemann = pipe_riemann.predict_proba(X_te)
-
         mean_proba = (proba_fbcsp + proba_riemann) / 2.0
         classes = pipe_fbcsp.classes_
-        return classes[np.argmax(mean_proba, axis=1)]
+        preds = classes[np.argmax(mean_proba, axis=1)]
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config7_FullEnsemble_BaseChannels(BaseAblationStrategy):
-    """The Ultimate Control: Full Ensemble without the Smart Channel routing."""
     @property
     def name(self) -> str: return "7_Ensemble_Full (Base Channels, With Aug)"
-
     @property
-    def use_smart_channels(self) -> bool: return False
-
+    def channel_mode(self) -> str: return "base"
     @property
     def use_augmentation(self) -> bool: return True
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr_aug.shape[2])
-
         pipe_fbcsp = Pipeline([
             ('fbcsp', ImprovedFBCSP_ASP(n_bands=n_bands, n_components=n_comp, n_asp_components=2, n_particles=30, max_iter=20, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
-
         pipe_riemann = Pipeline([
             ('fbriemann', StandardFBRiemann(n_bands=n_bands)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
 
+        start_train = time.perf_counter()
         pipe_fbcsp.fit(X_tr_aug, y_tr_aug)
         pipe_riemann.fit(X_tr, y_tr)
+        self.last_train_time = time.perf_counter() - start_train
 
+        start_infer = time.perf_counter()
         proba_fbcsp = pipe_fbcsp.predict_proba(X_te)
         proba_riemann = pipe_riemann.predict_proba(X_te)
-
         mean_proba = (proba_fbcsp + proba_riemann) / 2.0
         classes = pipe_fbcsp.classes_
-        return classes[np.argmax(mean_proba, axis=1)]
+        preds = classes[np.argmax(mean_proba, axis=1)]
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
 
 class Config8_SymmetricEnsemble_Aug(BaseAblationStrategy):
-    """
-    The Routing Control: Symmetric Fusion.
-    Both FBCSP-ASP and Riemannian branches receive Augmented data.
-    """
     @property
     def name(self) -> str: return "8_Ensemble_Symmetric (Both Branches Augmented)"
-
     @property
-    def use_smart_channels(self) -> bool: return True
-
+    def channel_mode(self) -> str: return "smart"
     @property
     def use_augmentation(self) -> bool: return True
 
-    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray,
-                    X_tr_aug: np.ndarray, y_tr_aug: np.ndarray,
-                    X_te: np.ndarray, n_bands: int) -> np.ndarray:
+    def fit_predict(self, X_tr: np.ndarray, y_tr: np.ndarray, X_tr_aug: np.ndarray, y_tr_aug: np.ndarray, X_te: np.ndarray, n_bands: int) -> np.ndarray:
         n_comp = min(4, X_tr_aug.shape[2])
-
         pipe_fbcsp = Pipeline([
             ('fbcsp', ImprovedFBCSP_ASP(n_bands=n_bands, n_components=n_comp, n_asp_components=2, n_particles=30, max_iter=20, k_features=16)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
-
         pipe_riemann = Pipeline([
             ('fbriemann', StandardFBRiemann(n_bands=n_bands)),
             ('scaler', StandardScaler()),
             ('lda', LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto'))
         ])
 
-        # THE CRITICAL DIFFERENCE: Both branches now receive the Augmented data
+        start_train = time.perf_counter()
         pipe_fbcsp.fit(X_tr_aug, y_tr_aug)
         pipe_riemann.fit(X_tr_aug, y_tr_aug)
+        self.last_train_time = time.perf_counter() - start_train
 
+        start_infer = time.perf_counter()
         proba_fbcsp = pipe_fbcsp.predict_proba(X_te)
         proba_riemann = pipe_riemann.predict_proba(X_te)
-
         mean_proba = (proba_fbcsp + proba_riemann) / 2.0
         classes = pipe_fbcsp.classes_
-        return classes[np.argmax(mean_proba, axis=1)]
+        preds = classes[np.argmax(mean_proba, axis=1)]
+        self.last_infer_time_ms = ((time.perf_counter() - start_infer) / X_te.shape[0]) * 1000
+        return preds
+
 # ==========================================================
 # 6. پردازش سیگنال و بارگذاری داده‌های EEG
 # ==========================================================
@@ -565,11 +611,15 @@ class EEGDataPreprocessor:
         self.tmin = tmin
         self.tmax = tmax
 
-    def process_edf_file(self, edf_file: str, chosen_channels: List[str]) -> Tuple[np.ndarray, np.ndarray]:
+    def process_edf_file(self, edf_file: str, chosen_channels: Any = None) -> Tuple[np.ndarray, np.ndarray]:
         raw_base = mne.io.read_raw_edf(edf_file, preload=True, eog=['HEOL', 'HEOR'], verbose=False)
         raw_base.rename_channels({'HEOL': 'EOG1', 'HEOR': 'EOG2'}, verbose=False)
         raw_base.set_channel_types({'EOG1': 'eog', 'EOG2': 'eog'}, verbose=False)
-        raw_base.pick(chosen_channels, verbose=False)
+
+        if chosen_channels is not None and chosen_channels != 'all':
+            raw_base.pick(chosen_channels, verbose=False)
+        else:
+            raw_base.pick_types(eeg=True, verbose=False)
 
         try:
             raw_base.set_montage('standard_1005', match_case=False, verbose=False)
@@ -626,16 +676,17 @@ def main():
     subjects = list(range(1, 51))
 
     ablation_strategies: List[BaseAblationStrategy] = [
-        Config1_Baseline(),
-        Config2_AddChannelSelection(),
-        Config3_AddASP(),
-        Config4_AddAugmentation(),
-        Config5_RiemannBranch(),
-        Config7_FullEnsemble_BaseChannels(), # Novelty Proof 1: Proves Smart Channels work
-        Config8_SymmetricEnsemble_Aug(),     # Novelty Proof 2: Proves Asymmetric Routing works
+        # Config0_AllChannels(),
+        # Config1_Baseline(),
+        # Config2_AddChannelSelection(),
+        # Config3_AddASP(),
+        # Config4_AddAugmentation(),
+        # Config5_RiemannBranch(),
+        # Config7_FullEnsemble_BaseChannels(), # Novelty Proof 1: Proves Smart Channels work
+        # Config8_SymmetricEnsemble_Aug(),     # Novelty Proof 2: Proves Asymmetric Routing works
         Config6_FullEnsemble()               # Your Final Proposed Model
     ]
-    metrics_list = ['Acc', 'Kappa', 'Sens', 'Prec']
+    metrics_list = ['Acc', 'Kappa', 'Sens', 'Prec', 'TrainTime', 'InferTime']
 
     print(f"🚀 Starting Step-by-Step Ablation Proof Study...")
     for strat in ablation_strategies:
@@ -672,8 +723,10 @@ def main():
             continue
 
         try:
-            X_fb_base, y_base = preprocessor.process_edf_file(edf_file, base_channels)
-            X_fb_smart, y_smart = preprocessor.process_edf_file(edf_file, smart_channels)
+            # Process all available channels, 9 base channels, and smart channels
+            X_fb_all, y_all = preprocessor.process_edf_file(edf_file, chosen_channels=None)
+            X_fb_base, y_base = preprocessor.process_edf_file(edf_file, chosen_channels=base_channels)
+            X_fb_smart, y_smart = preprocessor.process_edf_file(edf_file, chosen_channels=smart_channels)
 
             cv = StratifiedShuffleSplit(n_splits=10, train_size=0.6, random_state=128)
             splits = list(cv.split(X_fb_smart, y_smart))
@@ -687,38 +740,36 @@ def main():
             augmenter = AdaptiveClinicalAugmenter(method_str=actual_method, aug_factor=dyn_aug_factor, seed=128)
 
             strat_fold_metrics: Dict[str, Dict[str, List[float]]] = {
-                strat.name: {'Acc': [], 'Kappa': [], 'Sens': [], 'Prec': []} for strat in ablation_strategies
+                strat.name: {'Acc': [], 'Kappa': [], 'Sens': [], 'Prec': [], 'TrainTime': [], 'InferTime': []} for strat in ablation_strategies
             }
 
             for train_idx, test_idx in splits:
-                # ==========================================
+                # 0. All Channels Data Prep
+                X_tr_all, y_tr_all = X_fb_all[train_idx], y_all[train_idx]
+                X_te_all = X_fb_all[test_idx]
+                X_tr_all_aug, y_tr_all_aug = augmenter.augment(X_tr_all, y_tr_all)
+
                 # 1. Base Channel Data Prep
-                # ==========================================
                 X_tr_base, y_tr_base = X_fb_base[train_idx], y_base[train_idx]
                 X_te_base = X_fb_base[test_idx]
-
-                # NEW: Augment the Base Channel data!
                 X_tr_base_aug, y_tr_base_aug = augmenter.augment(X_tr_base, y_tr_base)
 
-                # ==========================================
                 # 2. Smart Channel Data Prep
-                # ==========================================
                 X_tr_smart, y_tr_smart = X_fb_smart[train_idx], y_smart[train_idx]
                 X_te_smart, y_te = X_fb_smart[test_idx], y_smart[test_idx]
-
-                # Augment the Smart Channel data
                 X_tr_smart_aug, y_tr_smart_aug = augmenter.augment(X_tr_smart, y_tr_smart)
 
-                # ==========================================
                 # 3. Strategy Execution
-                # ==========================================
                 for strat in ablation_strategies:
-                    # Dynamically route the correct data streams based on the strategy
-                    if strat.use_smart_channels:
+                    if strat.channel_mode == "all":
+                        X_tr_used, y_tr_used = X_tr_all, y_tr_all
+                        X_tr_aug_used, y_tr_aug_used = X_tr_all_aug, y_tr_all_aug
+                        X_te_used = X_te_all
+                    elif strat.channel_mode == "smart":
                         X_tr_used, y_tr_used = X_tr_smart, y_tr_smart
                         X_tr_aug_used, y_tr_aug_used = X_tr_smart_aug, y_tr_smart_aug
                         X_te_used = X_te_smart
-                    else:
+                    else:  # "base"
                         X_tr_used, y_tr_used = X_tr_base, y_tr_base
                         X_tr_aug_used, y_tr_aug_used = X_tr_base_aug, y_tr_base_aug
                         X_te_used = X_te_base
@@ -731,12 +782,13 @@ def main():
                         X_te=X_te_used,
                         n_bands=len(BANDS)
                     )
-
                     # Save Metrics
                     strat_fold_metrics[strat.name]['Acc'].append(accuracy_score(y_te, preds))
                     strat_fold_metrics[strat.name]['Kappa'].append(cohen_kappa_score(y_te, preds))
                     strat_fold_metrics[strat.name]['Sens'].append(recall_score(y_te, preds, pos_label=1, zero_division=0))
                     strat_fold_metrics[strat.name]['Prec'].append(precision_score(y_te, preds, pos_label=1, zero_division=0))
+                    strat_fold_metrics[strat.name]['TrainTime'].append(strat.last_train_time)
+                    strat_fold_metrics[strat.name]['InferTime'].append(strat.last_infer_time_ms)
 
             master_results['Subject'].append(sub_str_look)
             for strat in ablation_strategies:
@@ -767,7 +819,9 @@ def main():
             "Accuracy": f"{df_results[f'{strat.name}_Acc'].mean(skipna=True):.2%}",
             "Kappa": f"{df_results[f'{strat.name}_Kappa'].mean(skipna=True):.3f}",
             "Sensitivity": f"{df_results[f'{strat.name}_Sens'].mean(skipna=True):.2%}",
-            "Precision": f"{df_results[f'{strat.name}_Prec'].mean(skipna=True):.2%}"
+            "Precision": f"{df_results[f'{strat.name}_Prec'].mean(skipna=True):.2%}",
+            "Train (sec)": f"{df_results[f'{strat.name}_TrainTime'].mean(skipna=True):.3f}",
+            "Infer/Trial (ms)": f"{df_results[f'{strat.name}_InferTime'].mean(skipna=True):.2f}"
         }
         summary_rows.append(row)
 
